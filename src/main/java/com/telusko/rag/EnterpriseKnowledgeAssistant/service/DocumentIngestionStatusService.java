@@ -1,11 +1,16 @@
 package com.telusko.rag.EnterpriseKnowledgeAssistant.service;
 
+import java.util.Optional;
+import java.util.List;
+
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
 
 @Service
 public class DocumentIngestionStatusService {
@@ -84,6 +89,38 @@ public class DocumentIngestionStatusService {
 				""",
 				errorMessage,fileName
 				);
+		
+		
+		
+		
+	}
+	
+	public Optional<DocumentIngestionStatusResponse> getStatus(UUID documentId){
+		
+		List<DocumentIngestionStatusResponse> results=jdbcTemplate.query(
+				
+				"""
+				SELECT document_id,file_name,status,error_message
+				FROM document_ingestion
+				WHERE document_id=?
+			
+				""",
+				(rs,rowNum)-> new DocumentIngestionStatusResponse(
+						
+						rs.getObject("document_id",UUID.class),
+						rs.getString("file_name"),
+						rs.getString("status"),
+						rs.getString("error_message")	
+						)
+				,
+				documentId
+
+				);
+		
+		
+		
+		return results.stream().findFirst();
+		
 		
 		
 		

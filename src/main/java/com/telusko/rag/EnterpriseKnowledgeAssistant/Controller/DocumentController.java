@@ -19,7 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentInfo;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionService;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionStatusService;
 
 @RestController
 @RequestMapping("/api/documents")
@@ -38,8 +40,13 @@ public class DocumentController {
 	
 	private final DocumentIngestionService ingestionService;
 	
+	private final DocumentIngestionStatusService statusService;
 	
-	public DocumentController(DocumentIngestionService ingestionService) {
+	
+	
+	public DocumentController(DocumentIngestionService ingestionService,DocumentIngestionStatusService statusService) {
+		
+		this.statusService=statusService;
 		
 		this.ingestionService=ingestionService;
 		
@@ -204,6 +211,32 @@ public class DocumentController {
 			
 			
 		}
+		
+		
+		
+		
+		
+		
+		
+		
+		
+	}
+	
+	
+	
+	@GetMapping("/{documentId}/status")
+	public ResponseEntity<DocumentIngestionStatusResponse> getDocumentStatus(
+			@PathVariable UUID documentId){
+		
+		return statusService.getStatus(documentId)
+				            .map(ResponseEntity::ok)
+				            .orElseGet(()->ResponseEntity.notFound().build());
+		
+		
+		
+				         
+		
+		
 		
 		
 		
