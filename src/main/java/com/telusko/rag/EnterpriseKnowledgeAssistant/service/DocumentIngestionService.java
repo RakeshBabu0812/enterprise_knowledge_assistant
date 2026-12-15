@@ -36,6 +36,9 @@ public class DocumentIngestionService {
 
 	private final JdbcTemplate jdbcTemplate;
 	
+	private final DocumentIngestionStatusService statusService;
+	
+	
 	private static final Logger log =
 	        LoggerFactory.getLogger(DocumentIngestionService.class);
 	
@@ -43,9 +46,12 @@ public class DocumentIngestionService {
 	private record StoredDocument(UUID documentId, String fileHash) {}
 	
 	
-	public DocumentIngestionService(VectorStore vectorStore,JdbcTemplate jdbcTemplate) {
+	public DocumentIngestionService(VectorStore vectorStore,JdbcTemplate jdbcTemplate,
+			         DocumentIngestionStatusService statusService) {
 		this.vectorStore=vectorStore;
 		this.jdbcTemplate=jdbcTemplate;
+		this.statusService=statusService;
+		
 	}
 	
 	
@@ -221,7 +227,7 @@ public class DocumentIngestionService {
 
 			            	  
 			              }
-			              return null;
+			              return null; 
 			
 			
 			
@@ -291,6 +297,9 @@ public class DocumentIngestionService {
 	             return documentId;
 			 }
 			 
+			 statusService.markProcessing(documentId, fileName,currentHash);
+			 
+			 
 			 
 			 log.info("Reading PDF: {}",fileName);
 			 
@@ -343,8 +352,13 @@ public class DocumentIngestionService {
 				
 				vectorStore.add(chunks);
 				
+				statusService.markCompleted(documentId, fileName, currentHash);
 				
-				 jdbcTemplate.update("""
+				
+				
+				
+				
+		/*		 jdbcTemplate.update("""
 		                    INSERT INTO document_ingestion
 		                        (document_id,file_name, file_hash, ingested_at)
 		                    VALUES (?,?, ?, CURRENT_TIMESTAMP)
@@ -357,6 +371,7 @@ public class DocumentIngestionService {
 		                    fileName,
 		                    currentHash
 		            );
+		            */
 
 				
 				 log.info("PDF ingestion completed. Document ID: {} ",documentId);
@@ -366,13 +381,27 @@ public class DocumentIngestionService {
 				
 			
 		}
+		
 		catch(Exception e) {
+			
+			try {
+				statusService.markFailed(fileName, e.getMessage());
+				
+			}
+			catch(Exception statusException) {
+				
+				log.error("Failed to update ingestion status for: {}",fileName,statusException);
+			
+			}
+			
+			
 			
 			log.error("PDF ingestion failed for {}",fileName,e);
 			
 			throw new IllegalStateException("PDF ingestion failed "+fileName,e);
 		
 		}
+		
 		
 		
 		
