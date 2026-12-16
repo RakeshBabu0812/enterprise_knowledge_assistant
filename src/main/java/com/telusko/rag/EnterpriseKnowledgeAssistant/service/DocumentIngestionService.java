@@ -263,7 +263,7 @@ public class DocumentIngestionService {
 		
 		
 		
-		
+		UUID attemptId=null;
 		
 		try {
 			String currentHash=calculateHash(resource);
@@ -297,7 +297,11 @@ public class DocumentIngestionService {
 	             return documentId;
 			 }
 			 
+			 attemptId=statusService.startAttempt(documentId, fileName, currentHash);
 			 statusService.markProcessing(documentId, fileName,currentHash);
+			 
+			
+			 
 			 
 			 
 			 
@@ -343,7 +347,7 @@ public class DocumentIngestionService {
 			   vectorStore.delete("document_id =='"+documentId+"'");
 			   
 		   
-			 
+			  
 			  
 			   
 				}
@@ -353,6 +357,9 @@ public class DocumentIngestionService {
 				vectorStore.add(chunks);
 				
 				statusService.markCompleted(documentId, fileName, currentHash);
+				
+				statusService.completeAttempt(attemptId);
+				
 				
 				
 				
@@ -384,6 +391,21 @@ public class DocumentIngestionService {
 		
 		catch(Exception e) {
 			
+			if(attemptId!=null) {
+				
+				try {
+					
+					statusService.failAttempt(attemptId,e.getMessage());
+					
+				}
+				catch(Exception historyException) {
+					
+					log.error("Failed to update ingestion history",historyException);
+					
+				}
+				
+			}
+			
 			try {
 				statusService.markFailed(fileName, e.getMessage());
 				
@@ -413,8 +435,7 @@ public class DocumentIngestionService {
 		
 	}
 	
-
-	
+		
 	
 	
 }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionHistoryResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
 
 @Service
@@ -127,6 +128,112 @@ public class DocumentIngestionStatusService {
 		
 	}
 	
+	
+	@Transactional(propagation=Propagation.REQUIRES_NEW)
+	public UUID startAttempt(UUID documentId,String fileName,String fileHash) {
+		
+		UUID attemptId=UUID.randomUUID();
+		
+		jdbcTemplate.update("""
+				
+				INSERT INTO document_ingestion_history(
+				  attempt_id,
+				  document_id,
+				  file_name,
+				  file_hash,
+				  status,
+				  started_at
+				
+				)
+				VALUES(?,?,?,?,'PROCESSING',clock_timestamp())
+				""",
+				attemptId,
+				documentId,
+				fileName,
+				fileHash
+
+				);
+		
+		return attemptId;
+	
+	}
+	
+	
+	@Transactional
+	public void completeAttempt(UUID attemptId) {
+		
+		jdbcTemplate.update("""
+				
+				UPDATE document_ingestion_history
+				SET status='COMPLETED',
+				    completed_at=clock_timestamp()
+				 WHERE attempt_id=?
+			
+				""",attemptId);
+		
+		
+		
+	}
+	
+	@Transactional(propagation=Propagation.REQUIRES_NEW)
+	public void failAttempt(UUID attemptId,String errorMessage) {
+		
+		jdbcTemplate.update("""
+				UPDATE document_ingestion_history
+				SET status='FAILED',
+				    error_message=?,
+				     completed_at=clock_timestamp()
+				 WHERE attempt_id=?
+				""",errorMessage,attemptId);
+		
+		
+	}
+	
+	
+	public List<DocumentIngestionHistoryResponse> getIngestionHistory(UUID documentId){
+		
+		
+		
+		return jdbcTemplate.query("""
+				
+				SELECT 
+				attempt_id,
+            document_id,
+            file_name,
+            status,
+            error_message,
+            started_at,
+            completed_at
+        FROM document_ingestion_history
+        WHERE document_id = ?
+        ORDER BY started_at DESC
+        """,
+	(rs,rowNUM)-> new DocumentIngestionHistoryResponse(
+			
+			 rs.getObject("attempt_id", UUID.class),
+	            rs.getObject("document_id", UUID.class),
+	            rs.getString("file_name"),
+	            rs.getString("status"),
+	            rs.getString("error_message"),
+	            rs.getTimestamp("started_at").toLocalDateTime(),
+	            rs.getTimestamp("completed_at") != null
+	                ? rs.getTimestamp("completed_at").toLocalDateTime()
+	                : null
+			
+			
+			),
+	documentId
+	
+				
+				
+				);
+		
+		
+		
+		
+		
+		
+	}
 	
 	
 	
