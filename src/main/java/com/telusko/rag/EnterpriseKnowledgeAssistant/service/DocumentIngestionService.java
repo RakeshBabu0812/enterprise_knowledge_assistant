@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentInfo;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.PagedResponse;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -62,10 +63,73 @@ public class DocumentIngestionService {
 	
 	
 	
-	public List<DocumentInfo> getAllDocuments(){
+	public PagedResponse<DocumentInfo> getAllDocuments(String fileName,String status,
+			                                   String sortBy,String direction,
+			                                   int page,int size){
+		
+		if(page<0 || size<=0 || size>100) {
+			
+			throw new IllegalArgumentException("Invalid Pagination Parameters");
+		}
 		
 		
-		return jdbcTemplate.query("""
+		fileName=(fileName==null|| fileName.isBlank()?null:fileName.trim());
+		status=(status==null || status.isBlank()?null:status.trim());
+		
+		
+		
+		
+		
+		String sortColumn=switch(sortBy==null?"ingestedAt":sortBy) {
+		
+		case "fileName"-> "d.file_name";
+		
+		case "status"-> "d.status";
+		
+		case "ingestedAt"->"d.ingested_at";
+		
+       default-> throw new IllegalArgumentException("Invalid sort field");
+       
+
+		};
+		
+		
+		String sortDirection=switch(direction==null?"DESC":direction.toUpperCase()) {
+		
+		
+		case "ASC"->"ASC";
+		
+		case "DESC"->"DESC";
+		
+		default-> throw new IllegalArgumentException("Invalid sort direction");
+		
+	
+		};
+		
+		
+		Long totalElements=jdbcTemplate.queryForObject("""
+				
+				
+				SELECT COUNT(*) FROM 
+				document_ingestion
+				 WHERE (CAST(? AS VARCHAR) IS NULL OR file_name ILIKE '%'||CAST(? AS VARCHAR)||'%')
+				        AND
+				        (CAST(? AS VARCHAR) IS NULL OR UPPER(status)=UPPER(CAST(? AS VARCHAR)))
+				 """,
+				 Long.class,
+				 fileName,
+				 fileName,
+				 status,
+				 status		
+			);
+		
+		
+		
+		int offset=page*size;
+		
+	
+		
+	List<DocumentInfo> documents=jdbcTemplate.query("""
 			       SELECT d.document_id,
 			       d.file_name,
 				   d.file_hash,
@@ -74,23 +138,54 @@ public class DocumentIngestionService {
 				   FROM document_ingestion d
 				   LEFT JOIN vector_store v
 				   ON  v.metadata->>'document_id'=d.document_id::text
+				   WHERE (CAST(? AS VARCHAR) IS NULL OR d.file_name ILIKE '%'||CAST(? AS VARCHAR)||'%')
+				        AND
+				        (CAST(? AS VARCHAR) IS NULL OR UPPER(d.status)=UPPER(CAST(? AS VARCHAR)))
 				   GROUP BY 
 				   d.document_id,
 				   d.file_name,
 				   d.file_hash,
 				   d.ingested_at
-				   ORDER BY d.ingested_at DESC """
+				   ORDER BY  """+" "+ sortColumn +" "+sortDirection+" "+"""
+				   		LIMIT ? OFFSET ?
+				   		
+				   		"""
 				   ,(rs,rowNum)-> new DocumentInfo(
 						      rs.getObject("document_id",UUID.class), 
 						      rs.getString("file_name"),
 						      rs.getString("file_hash"),
 						      rs.getTimestamp("ingested_at").toLocalDateTime(),
 						      rs.getLong("total_chunks")
-						   )
-				   
+						   ),
+				   fileName,fileName,status,status,
+				   size,
+				   offset
 		
 				);
+	
+	
+	int totalPages=(int)Math.ceil((double)totalElements/size);
+	
+	
+	return new PagedResponse<>(
+			documents,
+			page,
+			size,
+			totalElements,
+			totalPages,
+			page+1<totalPages,
+			page>0
 		
+			);
+	
+	
+	
+		
+	
+	
+	
+	
+	
 	}
 	
 	

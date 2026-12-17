@@ -139,11 +139,17 @@ public class DocumentController {
 	
 	
 	@GetMapping
-	public ResponseEntity<List<DocumentInfo>> getAllDocuments(){
+	public ResponseEntity<PagedResponse<DocumentInfo>> getAllDocuments(
+			                            @RequestParam(required=false) String fileName,
+			                            @RequestParam(required=false) String status,
+			                            @RequestParam(defaultValue="ingestedAt")String sortBy,
+			                            @RequestParam(defaultValue="DESC")String direction,
+			                            @RequestParam(defaultValue="0") int page,
+			                            @RequestParam(defaultValue="10") int size){
 		
 		
 		return ResponseEntity.ok(
-				ingestionService.getAllDocuments()
+				ingestionService.getAllDocuments(fileName,status,sortBy,direction,page,size)
 				);
 		
 		
