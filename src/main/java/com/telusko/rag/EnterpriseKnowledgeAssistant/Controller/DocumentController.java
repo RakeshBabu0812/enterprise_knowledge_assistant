@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentInfo;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionHistoryResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.PagedResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionService;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionStatusService;
 
@@ -245,10 +246,14 @@ public class DocumentController {
 	
 	
 	@GetMapping("/{documentId}/history")
-	public ResponseEntity<List<DocumentIngestionHistoryResponse>> getIngestionHistory(@PathVariable UUID documentId){
+	public ResponseEntity<PagedResponse<DocumentIngestionHistoryResponse>> getIngestionHistory
+	                                                        (@PathVariable UUID documentId,
+	                                                        @RequestParam(defaultValue="0") int page,
+	                                                        @RequestParam(defaultValue="10") int size){
 		
 		
-		List<DocumentIngestionHistoryResponse> history=statusService.getIngestionHistory(documentId);
+		PagedResponse<DocumentIngestionHistoryResponse> history=statusService.getIngestionHistory(documentId,page,size);
+		
 		
 		
 		return ResponseEntity.ok(history);

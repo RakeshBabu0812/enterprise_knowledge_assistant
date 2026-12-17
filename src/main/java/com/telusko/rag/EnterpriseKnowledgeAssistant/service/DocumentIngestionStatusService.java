@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionHistoryResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.PagedResponse;
 
 @Service
 public class DocumentIngestionStatusService {
@@ -190,11 +191,38 @@ public class DocumentIngestionStatusService {
 	}
 	
 	
-	public List<DocumentIngestionHistoryResponse> getIngestionHistory(UUID documentId){
+	public  PagedResponse<DocumentIngestionHistoryResponse> getIngestionHistory(
+			                                      UUID documentId,int page,int size){
 		
 		
 		
-		return jdbcTemplate.query("""
+		if(page<0 || size<=0 || size>100) {
+			
+			throw new IllegalArgumentException("Invalid Pagination Parameters");
+			
+			
+		}
+		
+		Long totalElements=jdbcTemplate.queryForObject(
+				"""   
+				SELECT COUNT(*) FROM 
+				document_ingestion_history 
+				where document_id=?
+				""",
+				Long.class,
+				documentId
+				);
+	
+				
+		
+		int offset=page*size;
+		
+		
+		
+		
+		
+		
+		List<DocumentIngestionHistoryResponse> history=jdbcTemplate.query("""
 				
 				SELECT 
 				attempt_id,
@@ -207,6 +235,7 @@ public class DocumentIngestionStatusService {
         FROM document_ingestion_history
         WHERE document_id = ?
         ORDER BY started_at DESC
+        LIMIT ? OFFSET ?
         """,
 	(rs,rowNUM)-> new DocumentIngestionHistoryResponse(
 			
@@ -222,11 +251,28 @@ public class DocumentIngestionStatusService {
 			
 			
 			),
-	documentId
-	
-				
-				
+	documentId,
+	size,
+	offset
+		
 				);
+		
+		int totalPages=(int)Math.ceil((double)totalElements/size);
+		
+		return new PagedResponse<>(
+				history,
+				page,
+				size,
+				totalElements,
+				totalPages,
+				page+1<totalPages,
+				page>0
+
+				);
+		
+		
+		
+		
 		
 		
 		
