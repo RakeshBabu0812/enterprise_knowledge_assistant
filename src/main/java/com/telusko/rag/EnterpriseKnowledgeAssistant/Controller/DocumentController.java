@@ -105,8 +105,7 @@ public class DocumentController {
 			
 		}
 		
-		try {
-		      
+	
 			ingestionService.ingestPdf(file.getResource(), fileName);
 			
 			return ResponseEntity.ok(Map.of("message","Pdf processed successfully.",
@@ -115,12 +114,7 @@ public class DocumentController {
 					));
 			
 		
-		}
-		catch(Exception e) {
-			
-			return error(500,"Failed to process the PDF.");
 		
-		}
 		
 		
 		
@@ -182,8 +176,6 @@ public class DocumentController {
 	
 	@DeleteMapping("/{documentId}")
 	public ResponseEntity<Map<String,String>> deleteDocument(@PathVariable UUID documentId){
-		
-		try {
 			
 			boolean deleted=ingestionService.deleteDocument(documentId);
 			
@@ -198,34 +190,6 @@ public class DocumentController {
 					                   
 					
 					));
-			
-			
-			
-			
-		}
-		catch(IllegalArgumentException e) {
-			
-			return error(400,e.getMessage());
-		}
-		
-		catch(Exception e) {
-			
-			return ResponseEntity.internalServerError().body(
-					
-					Map.of("error","Failed to delete Document.")
-				
-					);
-					
-			
-			
-		}
-		
-		
-		
-		
-		
-		
-		
 		
 		
 	}
