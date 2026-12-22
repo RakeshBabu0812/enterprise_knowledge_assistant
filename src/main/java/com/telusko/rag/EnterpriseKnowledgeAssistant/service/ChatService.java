@@ -19,6 +19,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -159,10 +160,10 @@ public class ChatService {
 	}
 	
 	
-	public ChatResponse ask(String question,UUID documentid,UUID conversationId) {
+	public ChatResponse ask(String question,UUID documentid,UUID conversationId,UUID userId) {
 		
 		
-		createConversation(conversationId,question);
+		createConversation(conversationId,question,userId);
 		
 		
 		
@@ -180,22 +181,27 @@ public class ChatService {
 		
 
 		
+				  
 				         
-				         
-				         
-				    if(documentid!=null) {
-				    	
-				    	String filterExpression="document_id=='"+documentid+"'";
-				    	
-				    	promptSpec=promptSpec.advisors(a->
-				    	                              a.param(VectorStoreDocumentRetriever.FILTER_EXPRESSION,
-				    	                                      filterExpression                                         
-				    	                            		  ) 
-				    			);
-				    			
-				    	
-				
-				    }
+		String filterExpression;
+
+		if (documentid != null) {
+
+		    filterExpression =
+		        "user_id == '" + userId +
+		        "' && document_id == '" + documentid + "'";
+
+		} else {
+
+		    filterExpression = "user_id == '" + userId + "'";
+		}
+
+		promptSpec = promptSpec.advisors(a ->
+		    a.param(
+		        VectorStoreDocumentRetriever.FILTER_EXPRESSION,
+		        filterExpression
+		    )
+		);
 				var response=promptSpec.user(question)
 				         .call()
 				         .chatClientResponse();
@@ -275,248 +281,255 @@ public class ChatService {
 	
 	
 	
-	public List<ConversationMessage> getConversationHistory(UUID conversationId){
-		
-		List<Message> messages=chatMemoryRepository.findByConversationId(conversationId.toString());
-		
-		
-		return messages.stream()
-				         .map(message->{
-				        	 
-				        	 Object timeStamp=message.getMetadata().get(
-				        			 JdbcChatMemoryRepository.CONVERSATION_TS
-				        			 );
-				        	 
-				        	 return new ConversationMessage(
-				        			 message.getMessageType().name(),
-				        			 message.getText(),
-				        			 timeStamp instanceof Instant instant?instant:null
-				        			 );
-				        	 
-				        	 
-				        	 
-				         }
-				        		 
-				        		 
-				        		 ).toList();
-		
-	}
-	
-	
-	public PagedResponse<ConversationSummary> getAllConversations(int page,int size,String search,
-			                                                              boolean archived){
-		
-		
-		long offset=(long) page*size;
-		
-		
-		String searchTerm=(search==null || search.isBlank())?null:"%"+search.trim().toLowerCase()+"%";
-		
-		String whereClause= searchTerm==null?" WHERE archived=? ":
-			                           " WHERE archived=? AND LOWER(title) LIKE ? ";
-		
-		
-		String countSql="""
-				SELECT COUNT(*) FROM conversations				
-				"""+whereClause;
-		
-	
-		
-		
-	String sql="""
-			SELECT
-        c.conversation_id,
-        c.title,
-        c.updated_at AS last_activity,
-        COUNT(m.conversation_id) AS message_count
-    FROM conversations c
-    LEFT JOIN spring_ai_chat_memory m
-        ON m.conversation_id = c.conversation_id::text
-       """ +
-        (searchTerm==null?
-        		"WHERE c.archived=? ":
-        			" WHERE c.archived=? AND LOWER(c.title) LIKE ? ")
-       +
-       """
-    GROUP BY
-        c.conversation_id,
-        c.title,
-        c.updated_at
-    ORDER BY c.updated_at DESC, c.conversation_id
-    LIMIT ? OFFSET ?			
-			""";
-	
-	
-	List<Object> params=new ArrayList<>();
-	
-	params.add(archived);
-	
-	if(searchTerm!=null) {
-		params.add(searchTerm);
-	}
-	
-	Long totalElements=jdbcTemplate.queryForObject(countSql, Long.class,params.toArray());
-	
-	
-	List<Object> queryParams=new ArrayList<>(params);
-	
-	queryParams.add(size);
-	
-	queryParams.add(offset);
-	
+	public List<ConversationMessage> getConversationHistory(
+	        UUID conversationId,
+	        UUID userId) {
 
-	List<ConversationSummary> conversations=jdbcTemplate.query(sql,
-			
-			  (rs,rowNum)-> new ConversationSummary(
-					  UUID.fromString(rs.getString("conversation_id")),
-					  rs.getString("title"),
-					  rs.getTimestamp("last_activity").toLocalDateTime(),
-					  rs.getLong("message_count")
-					  ),
-			     queryParams.toArray()
-			
-			);
-	
-	
-	int totalPages=(int)Math.ceil((double)totalElements/size);
-	
-	
-	return new PagedResponse<>(
-			conversations,
-			page,
-			size,
-			totalElements,
-			totalPages,
-			page < totalPages-1,
-			page>0 && totalElements>0
-			
-			
-			);	
-	
-		
-		
-		
-		
-		
-		
+	    Integer count = jdbcTemplate.queryForObject(
+	            """
+	            SELECT COUNT(*)
+	            FROM conversations
+	            WHERE conversation_id = ?
+	              AND user_id = ?
+	            """,
+	            Integer.class,
+	            conversationId,
+	            userId
+	    );
+
+	    if (count == null || count == 0) {
+	        throw new AccessDeniedException(
+	                "You do not have access to this conversation"
+	        );
+	    }
+
+	    List<Message> messages =
+	            chatMemoryRepository.findByConversationId(
+	                    conversationId.toString()
+	            );
+
+	    return messages.stream()
+	            .map(message -> {
+	                Object timeStamp = message.getMetadata().get(
+	                        JdbcChatMemoryRepository.CONVERSATION_TS
+	                );
+
+	                return new ConversationMessage(
+	                        message.getMessageType().name(),
+	                        message.getText(),
+	                        timeStamp instanceof Instant instant
+	                                ? instant
+	                                : null
+	                );
+	            })
+	            .toList();
 	}
-	
+	public PagedResponse<ConversationSummary> getAllConversations(
+	        int page,
+	        int size,
+	        String search,
+	        boolean archived,
+	        UUID userId) {
+
+	    long offset = (long) page * size;
+
+	    String searchTerm = (search == null || search.isBlank())
+	            ? null
+	            : "%" + search.trim().toLowerCase() + "%";
+
+	    String whereClause = searchTerm == null
+	            ? " WHERE user_id = ? AND archived = ? "
+	            : " WHERE user_id = ? AND archived = ? AND LOWER(title) LIKE ? ";
+
+	    String countSql = """
+	            SELECT COUNT(*)
+	            FROM conversations
+	            """ + whereClause;
+
+	    String sql = """
+	            SELECT
+	                c.conversation_id,
+	                c.title,
+	                c.updated_at AS last_activity,
+	                COUNT(m.conversation_id) AS message_count
+	            FROM conversations c
+	            LEFT JOIN spring_ai_chat_memory m
+	                ON m.conversation_id = c.conversation_id::text
+	            """ +
+	            (searchTerm == null
+	                    ? " WHERE c.user_id = ? AND c.archived = ? "
+	                    : " WHERE c.user_id = ? AND c.archived = ? AND LOWER(c.title) LIKE ? ") +
+	            """
+	            GROUP BY
+	                c.conversation_id,
+	                c.title,
+	                c.updated_at
+	            ORDER BY c.updated_at DESC, c.conversation_id
+	            LIMIT ? OFFSET ?
+	            """;
+
+	    List<Object> params = new ArrayList<>();
+	    params.add(userId);
+	    params.add(archived);
+
+	    if (searchTerm != null) {
+	        params.add(searchTerm);
+	    }
+
+	    Long totalElements = jdbcTemplate.queryForObject(
+	            countSql,
+	            Long.class,
+	            params.toArray()
+	    );
+
+	    List<Object> queryParams = new ArrayList<>(params);
+	    queryParams.add(size);
+	    queryParams.add(offset);
+
+	    List<ConversationSummary> conversations = jdbcTemplate.query(
+	            sql,
+	            (rs, rowNum) -> new ConversationSummary(
+	                    UUID.fromString(rs.getString("conversation_id")),
+	                    rs.getString("title"),
+	                    rs.getTimestamp("last_activity").toLocalDateTime(),
+	                    rs.getLong("message_count")
+	            ),
+	            queryParams.toArray()
+	    );
+
+	    int totalPages = (int) Math.ceil((double) totalElements / size);
+
+	    return new PagedResponse<>(
+	            conversations,
+	            page,
+	            size,
+	            totalElements,
+	            totalPages,
+	            page < totalPages - 1,
+	            page > 0 && totalElements > 0
+	    );
+	}
 	
 	@Transactional
-	public boolean deleteConversation(UUID conversationId) {
-		
-		
-		
-		int deleted=jdbcTemplate.update("""
-				
-				     	DELETE FROM conversations WHERE conversation_id=?
-				
-				""",conversationId);
-		
-		if(deleted==0) {
-			return false;
-		}
-		
-		jdbcTemplate.update(
-				"""
-				
-				DELETE FROM spring_ai_chat_memory WHERE conversation_id=?
-				""",
-				conversationId.toString()
-				
-				);
-		
-		return true;
-		
-	
-		
-	}
-	
-	public void createConversation(UUID conversationId,String question) {
-		
-		String title=question.length()>255?question.substring(0,252)+"...":question;
-	
-		
-		
-		jdbcTemplate.update(
-				
-				"""
-				
-				INSERT INTO conversations(conversation_id,title)
-				    VALUES(?,?)
-				    ON CONFLICT(conversation_id)
-				     DO UPDATE SET
-				          updated_at=CURRENT_TIMESTAMP
-				                      
-				""",
-				conversationId,
-				title	
-				);
-		
-		
-		
-		
-		
-	}
-	
-	public boolean renameConversation(UUID conversationId,String title) {
-		
-		int updated=jdbcTemplate.update("""
-				
-				 UPDATE conversations 
-				 SET title=?,
-				 updated_at=CURRENT_TIMESTAMP
-				 WHERE conversation_id=?
-				 
-				""",
-				title.trim(),
-				conversationId
-				);
-		
-		return updated>0;
-		
-		
-		
-	}
-	
-	public boolean archiveConversation(UUID conversationId) {
-		
-		int updated=jdbcTemplate.update(
-				"""
-				UPDATE conversations 
-				SET archived=TRUE, 
-				     updated_at=CURRENT_TIMESTAMP
-				WHERE conversation_id=? AND archived=FALSE
-				
-				""",
-				conversationId
-				
-				
-				);   
-		
-	     return updated>0;
-	     
-		
-		
-		
-	}
-	
-	
-	public boolean restoreConversation(UUID conversationId) {
-		
-		int updated=jdbcTemplate.update("""
-				
-				UPDATE conversations
-				   SET archived=FALSE,
-				    updated_at=CURRENT_TIMESTAMP
-				 WHERE conversation_id=? AND archived=TRUE				
-				""",conversationId);
-		
-		
-		return updated>0;
+	public boolean deleteConversation(UUID conversationId, UUID userId) {
 
-	
+	    int deleted = jdbcTemplate.update(
+	            """
+	            DELETE FROM conversations
+	            WHERE conversation_id = ?
+	              AND user_id = ?
+	            """,
+	            conversationId,
+	            userId
+	    );
+
+	    if (deleted == 0) {
+	        return false;
+	    }
+
+	    jdbcTemplate.update(
+	            """
+	            DELETE FROM spring_ai_chat_memory
+	            WHERE conversation_id = ?
+	            """,
+	            conversationId.toString()
+	    );
+
+	    return true;
 	}
+	
+	
+	
+	
+
+	public void createConversation(
+	        UUID conversationId,
+	        String question,
+	        UUID userId) {
+
+	    String title = question.length() > 255
+	            ? question.substring(0, 252) + "..."
+	            : question;
+
+	    int rowsAffected = jdbcTemplate.update(
+	            """
+	            INSERT INTO conversations(conversation_id, title, user_id)
+	            VALUES (?, ?, ?)
+	            ON CONFLICT(conversation_id)
+	            DO UPDATE SET
+	                updated_at = CURRENT_TIMESTAMP
+	            WHERE conversations.user_id = EXCLUDED.user_id
+	            """,
+	            conversationId,
+	            title,
+	            userId
+	    );
+
+	    if (rowsAffected == 0) {
+	        throw new AccessDeniedException(
+	                "You do not have access to this conversation"
+	        );
+	    }
+	}
+	
+	public boolean renameConversation(
+	        UUID conversationId,
+	        String title,
+	        UUID userId) {
+
+	    int updated = jdbcTemplate.update(
+	            """
+	            UPDATE conversations
+	            SET title = ?,
+	                updated_at = CURRENT_TIMESTAMP
+	            WHERE conversation_id = ?
+	              AND user_id = ?
+	            """,
+	            title.trim(),
+	            conversationId,
+	            userId
+	    );
+
+	    return updated > 0;
+	}
+	
+	public boolean archiveConversation(UUID conversationId, UUID userId) {
+
+	    int updated = jdbcTemplate.update(
+	            """
+	            UPDATE conversations
+	            SET archived = TRUE,
+	                updated_at = CURRENT_TIMESTAMP
+	            WHERE conversation_id = ?
+	              AND user_id = ?
+	              AND archived = FALSE
+	            """,
+	            conversationId,
+	            userId
+	    );
+
+	    return updated > 0;
+	}
+	
+	
+	public boolean restoreConversation(UUID conversationId, UUID userId) {
+
+	    int updated = jdbcTemplate.update(
+	            """
+	            UPDATE conversations
+	            SET archived = FALSE,
+	                updated_at = CURRENT_TIMESTAMP
+	            WHERE conversation_id = ?
+	              AND user_id = ?
+	              AND archived = TRUE
+	            """,
+	            conversationId,
+	            userId
+	    );
+
+	    return updated > 0;
+	}
+	
 	
 	
 

@@ -28,76 +28,75 @@ public class DocumentIngestionStatusService {
 	
 	
 	@Transactional(propagation=Propagation.REQUIRES_NEW)
-	public void markProcessing(UUID documentId,String fileName,String currentHash) {
+	public void markProcessing(UUID documentId,String fileName,String currentHash,UUID userId) {
 		
-		jdbcTemplate.update(
-				
-				"""
-				INSERT INTO document_ingestion(document_id,file_name,file_hash,status)
-				VALUES(?,?,?,'PROCESSING')
-				ON CONFLICT(file_name)
-				  DO UPDATE SET
-				        status='PROCESSING',
-				        error_message=NULL
-				    
-				""",
-				documentId,
-				fileName,
-				currentHash
-				);
-		
+		jdbcTemplate.update("""
+			    INSERT INTO document_ingestion(
+			        document_id, file_name, file_hash, status, user_id
+			    )
+			    VALUES(?,?,?,'PROCESSING',?)
+			    ON CONFLICT(user_id, file_name)
+			    DO UPDATE SET
+			        status = 'PROCESSING',
+			        error_message = NULL
+			    """,
+			    documentId,
+			    fileName,
+			    currentHash,
+			    userId
+			);
 		
 	}
 	
 	
 	@Transactional
-	public void markCompleted(UUID documentId,String fileName,String fileHash) {
+	public void markCompleted(UUID documentId,String fileName,String fileHash,UUID userId) {
 		
-		jdbcTemplate.update(
-				"""
-				INSERT INTO document_ingestion(
-				document_id,file_name,file_hash,status,ingested_at
-				)
-				VALUES(?,?,?,'COMPLETED',CURRENT_TIMESTAMP)
-				ON CONFLICT(file_name)
-				DO UPDATE SET 
-				    document_id=EXCLUDED.document_id,
-				    file_hash=EXCLUDED.file_hash,
-				    status='COMPLETED',
-				    error_message=NULL,
-				    ingested_at=CURRENT_TIMESTAMP
-				    
-				""",
-				documentId,
-				fileName,
-				fileHash
-				);
+		jdbcTemplate.update("""
+			    INSERT INTO document_ingestion(
+			        document_id, file_name, file_hash, status, ingested_at, user_id
+			    )
+			    VALUES(?,?,?,'COMPLETED',CURRENT_TIMESTAMP,?)
+			    ON CONFLICT(user_id, file_name)
+			    DO UPDATE SET
+			        document_id = EXCLUDED.document_id,
+			        file_hash = EXCLUDED.file_hash,
+			        status = 'COMPLETED',
+			        error_message = NULL,
+			        ingested_at = CURRENT_TIMESTAMP
+			    """,
+			    documentId,
+			    fileName,
+			    fileHash,
+			    userId
+			);
 		
 		
 		
 	}
 	
 	@Transactional(propagation=Propagation.REQUIRES_NEW)
-	public void markFailed(String fileName,String errorMessage) {
+	public void markFailed(String fileName,String errorMessage,UUID userId) {
 		
-		jdbcTemplate.update(
-				
-				"""
-				UPDATE document_ingestion
-				SET status='FAILED',
-				error_message=?
-				WHERE file_name=?
-				
-				""",
-				errorMessage,fileName
-				);
+		jdbcTemplate.update("""
+			    UPDATE document_ingestion
+			    SET status = 'FAILED',
+			        error_message = ?
+			    WHERE file_name = ?
+			      AND user_id = ?
+			    """,
+			    errorMessage,
+			    fileName,
+			    userId
+			);
+		
 		
 		
 		
 		
 	}
 	
-	public Optional<DocumentIngestionStatusResponse> getStatus(UUID documentId){
+	public Optional<DocumentIngestionStatusResponse> getStatus(UUID documentId,UUID userId){
 		
 		List<DocumentIngestionStatusResponse> results=jdbcTemplate.query(
 				
@@ -105,6 +104,8 @@ public class DocumentIngestionStatusService {
 				SELECT document_id,file_name,status,error_message
 				FROM document_ingestion
 				WHERE document_id=?
+				AND 
+				user_id=?
 			
 				""",
 				(rs,rowNum)-> new DocumentIngestionStatusResponse(
@@ -115,7 +116,8 @@ public class DocumentIngestionStatusService {
 						rs.getString("error_message")	
 						)
 				,
-				documentId
+				documentId,
+				userId
 
 				);
 		
@@ -192,7 +194,7 @@ public class DocumentIngestionStatusService {
 	
 	
 	public  PagedResponse<DocumentIngestionHistoryResponse> getIngestionHistory(
-			                                      UUID documentId,int page,int size){
+			                                      UUID documentId,int page,int size,UUID userId){
 		
 		
 		
@@ -204,13 +206,20 @@ public class DocumentIngestionStatusService {
 		}
 		
 		Long totalElements=jdbcTemplate.queryForObject(
-				"""   
-				SELECT COUNT(*) FROM 
-				document_ingestion_history 
-				where document_id=?
+				"""
+				SELECT COUNT(*)
+    FROM document_ingestion_history h
+    WHERE h.document_id = ?
+      AND EXISTS (
+          SELECT 1
+          FROM document_ingestion d
+          WHERE d.document_id = h.document_id
+            AND d.user_id = ?
+      )
 				""",
 				Long.class,
-				documentId
+				documentId,
+				userId
 				);
 	
 				
@@ -224,18 +233,25 @@ public class DocumentIngestionStatusService {
 		
 		List<DocumentIngestionHistoryResponse> history=jdbcTemplate.query("""
 				
-				SELECT 
-				attempt_id,
-            document_id,
-            file_name,
-            status,
-            error_message,
-            started_at,
-            completed_at
-        FROM document_ingestion_history
-        WHERE document_id = ?
-        ORDER BY started_at DESC
-        LIMIT ? OFFSET ?
+			SELECT
+        h.attempt_id,
+        h.document_id,
+        h.file_name,
+        h.status,
+        h.error_message,
+        h.started_at,
+        h.completed_at
+    FROM document_ingestion_history h
+    WHERE h.document_id = ?
+      AND EXISTS (
+          SELECT 1
+          FROM document_ingestion d
+          WHERE d.document_id = h.document_id
+            AND d.user_id = ?
+      )
+    ORDER BY h.started_at DESC
+    LIMIT ? OFFSET ?
+    
         """,
 	(rs,rowNUM)-> new DocumentIngestionHistoryResponse(
 			
@@ -252,6 +268,7 @@ public class DocumentIngestionStatusService {
 			
 			),
 	documentId,
+	userId,
 	size,
 	offset
 		

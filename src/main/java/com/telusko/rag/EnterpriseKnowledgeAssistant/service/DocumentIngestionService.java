@@ -44,7 +44,7 @@ public class DocumentIngestionService {
 	        LoggerFactory.getLogger(DocumentIngestionService.class);
 	
 	
-	private record StoredDocument(UUID documentId, String fileHash) {}
+	private record StoredDocument(UUID documentId, String fileHash,String status) {}
 	
 	
 	public DocumentIngestionService(VectorStore vectorStore,JdbcTemplate jdbcTemplate,
@@ -65,7 +65,8 @@ public class DocumentIngestionService {
 	
 	public PagedResponse<DocumentInfo> getAllDocuments(String fileName,String status,
 			                                   String sortBy,String direction,
-			                                   int page,int size){
+			                                   int page,int size,UUID userId){
+		
 		
 		if(page<0 || size<=0 || size>100) {
 			
@@ -115,12 +116,15 @@ public class DocumentIngestionService {
 				 WHERE (CAST(? AS VARCHAR) IS NULL OR file_name ILIKE '%'||CAST(? AS VARCHAR)||'%')
 				        AND
 				        (CAST(? AS VARCHAR) IS NULL OR UPPER(status)=UPPER(CAST(? AS VARCHAR)))
+				        AND
+				        user_id=?
 				 """,
 				 Long.class,
 				 fileName,
 				 fileName,
 				 status,
-				 status		
+				 status,
+				 userId
 			);
 		
 		
@@ -141,6 +145,8 @@ public class DocumentIngestionService {
 				   WHERE (CAST(? AS VARCHAR) IS NULL OR d.file_name ILIKE '%'||CAST(? AS VARCHAR)||'%')
 				        AND
 				        (CAST(? AS VARCHAR) IS NULL OR UPPER(d.status)=UPPER(CAST(? AS VARCHAR)))
+				        AND
+				        d.user_id=?
 				   GROUP BY 
 				   d.document_id,
 				   d.file_name,
@@ -157,7 +163,7 @@ public class DocumentIngestionService {
 						      rs.getTimestamp("ingested_at").toLocalDateTime(),
 						      rs.getLong("total_chunks")
 						   ),
-				   fileName,fileName,status,status,
+				   fileName,fileName,status,status,userId,
 				   size,
 				   offset
 		
@@ -189,7 +195,7 @@ public class DocumentIngestionService {
 	}
 	
 	
-	public DocumentInfo getDocument(String fileName) {
+	public DocumentInfo getDocument(String fileName,UUID userId) {
 		
 		
 		List<DocumentInfo> documents=jdbcTemplate.query(
@@ -202,7 +208,7 @@ public class DocumentIngestionService {
 				FROM document_ingestion d
 				LEFT JOIN vector_store v
 				ON v.metadata->>'document_id'=d.document_id::text
-				WHERE d.file_name=?
+				WHERE d.file_name=? AND d.user_id=?
 				GROUP BY 
 				d.document_id,
 				d.file_name,
@@ -217,7 +223,8 @@ public class DocumentIngestionService {
 						rs.getLong("total_chunks")
 						),
 				
-				fileName
+				fileName,
+				userId
 				
 		);
 		
@@ -235,7 +242,7 @@ public class DocumentIngestionService {
 	
 						
      @Transactional
-	public boolean deleteDocument(UUID documentId) {
+	public boolean deleteDocument(UUID documentId,UUID userId) {
     	 
     	 List<String> documents=jdbcTemplate.query(
     			   """
@@ -243,10 +250,12 @@ public class DocumentIngestionService {
     	 		SELECT file_name 
     	 		From document_ingestion
     	 		WHERE document_id=?
+    	 		AND
+    	 		user_id=?
   
     	 		""",
     	 		  (rs,rowNum)->rs.getString("file_name")
-    	 		,documentId) ;
+    	 		,documentId,userId) ;
     	 
     	 
     	 if(documents.isEmpty()) {
@@ -255,9 +264,10 @@ public class DocumentIngestionService {
     	 
     	 vectorStore.delete("document_id=='"+documentId+"'");
     	 
-    	 jdbcTemplate.update("DELETE FROM document_ingestion WHERE document_id=?",documentId);
+    	 jdbcTemplate.update("DELETE FROM document_ingestion WHERE document_id=? AND user_id=?",documentId,userId);
     	 
-    	 log.info("Deleted Document: {} ",documentId);
+    	 
+    	 log.info("Deleted Document: {} ",documentId );
     	 
     	 return true;
 		
@@ -298,7 +308,7 @@ public class DocumentIngestionService {
 	
 	
     @Transactional
-	public UUID ingestPdf(Resource resource,String fileName) {
+	public UUID ingestPdf(Resource resource,String fileName,UUID userId) {
 		
 		 
     	
@@ -316,7 +326,8 @@ public class DocumentIngestionService {
 			            		
 			            		   ){
 			            	  
-			            	   statement.setString(1,fileName);
+			            	  statement.setString(1, userId + ":" + fileName);
+			            	  
 			            	   
 			            	  statement.execute();
 
@@ -372,20 +383,29 @@ public class DocumentIngestionService {
 				        )
 				        """);*/
 			 
-			 List<StoredDocument> existing=jdbcTemplate.query(
-					 "SELECT document_id,file_hash From document_ingestion WHERE file_name=?",
-					  (rs,rowNum)-> new StoredDocument(
-							    rs.getObject("document_id",UUID.class),
-							    rs.getString("file_hash")
-							  ),
-					  fileName
-					 );
+			List<StoredDocument> existing = jdbcTemplate.query(
+				    """
+				    SELECT document_id, file_hash,status
+				    FROM document_ingestion
+				    WHERE file_name = ?
+				      AND user_id = ?
+				    """,
+				    (rs, rowNum) -> new StoredDocument(
+				        rs.getObject("document_id", UUID.class),
+				        rs.getString("file_hash"),
+				        rs.getString("status")
+				    ),
+				    fileName,
+				    userId
+				);
+			
 			 
 			 
 			 UUID documentId=existing.isEmpty()?UUID.randomUUID():existing.get(0).documentId();
 			 
 			 
-			 if(!existing.isEmpty() && existing.get(0).fileHash().equals(currentHash)) {
+			 if(!existing.isEmpty() && existing.get(0).fileHash().equals(currentHash)
+					 && "COMPLETED".equals(existing.get(0).status())  ) {
 				 
 	             log.info("PDF is unchanged,Skipping: {}",fileName);
 	             
@@ -393,7 +413,8 @@ public class DocumentIngestionService {
 			 }
 			 
 			 attemptId=statusService.startAttempt(documentId, fileName, currentHash);
-			 statusService.markProcessing(documentId, fileName,currentHash);
+			 statusService.markProcessing(documentId, fileName,currentHash,userId);
+			 
 			 
 			
 			 
@@ -431,6 +452,8 @@ public class DocumentIngestionService {
 					chunk.getMetadata().put("file_name", fileName);
 					chunk.getMetadata().put("document_id",documentId.toString());
 					chunk.getMetadata().put("chunk_index",i);
+					chunk.getMetadata().put("user_id", userId.toString());
+					
 
 				}
 				
@@ -451,7 +474,8 @@ public class DocumentIngestionService {
 				
 				vectorStore.add(chunks);
 				
-				statusService.markCompleted(documentId, fileName, currentHash);
+				statusService.markCompleted(documentId, fileName, currentHash,userId);
+				
 				
 				statusService.completeAttempt(attemptId);
 				
@@ -502,7 +526,8 @@ public class DocumentIngestionService {
 			}
 			
 			try {
-				statusService.markFailed(fileName, e.getMessage());
+				statusService.markFailed(fileName, e.getMessage(),userId);
+
 				
 			}
 			catch(Exception statusException) {

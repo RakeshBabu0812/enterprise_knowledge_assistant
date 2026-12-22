@@ -22,6 +22,7 @@ import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentInfo;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionHistoryResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.DocumentIngestionStatusResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.PagedResponse;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.service.CurrentUserService;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionService;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.DocumentIngestionStatusService;
 
@@ -44,13 +45,22 @@ public class DocumentController {
 	
 	private final DocumentIngestionStatusService statusService;
 	
+	private final CurrentUserService currentUserService;
 	
 	
-	public DocumentController(DocumentIngestionService ingestionService,DocumentIngestionStatusService statusService) {
+	
+	
+	
+	
+	public DocumentController(DocumentIngestionService ingestionService,DocumentIngestionStatusService statusService,
+			CurrentUserService currentUserService) {
 		
 		this.statusService=statusService;
 		
 		this.ingestionService=ingestionService;
+		
+		this.currentUserService=currentUserService;
+		
 		
 		
 	}
@@ -61,6 +71,9 @@ public class DocumentController {
 	@PostMapping(value="/upload",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
 	
 	public ResponseEntity<Map<String,String>> uploadPdf(@RequestParam("file") MultipartFile file){
+		
+		UUID userId = currentUserService.getCurrentUserId();
+		
 
 		if(file.isEmpty()) {
 			
@@ -108,7 +121,8 @@ public class DocumentController {
 		}
 		
 	
-			ingestionService.ingestPdf(file.getResource(), fileName);
+			ingestionService.ingestPdf(file.getResource(), fileName,userId);
+			
 			
 			return ResponseEntity.ok(Map.of("message","Pdf processed successfully.",
 					                        "fileName",fileName
@@ -143,9 +157,11 @@ public class DocumentController {
 			                            @RequestParam(defaultValue="0") int page,
 			                            @RequestParam(defaultValue="10") int size){
 		
+		UUID userId = currentUserService.getCurrentUserId();
+		
 		
 		return ResponseEntity.ok(
-				ingestionService.getAllDocuments(fileName,status,sortBy,direction,page,size)
+				ingestionService.getAllDocuments(fileName,status,sortBy,direction,page,size,userId)
 				);
 		
 		
@@ -156,7 +172,11 @@ public class DocumentController {
 	public ResponseEntity<?> getDocument(@PathVariable String fileName){
 		
 		
-		DocumentInfo document=ingestionService.getDocument(fileName);
+		UUID userId = currentUserService.getCurrentUserId();
+		
+		
+		DocumentInfo document=ingestionService.getDocument(fileName,userId);
+		
 		
 		if(document==null) {
 			return ResponseEntity.notFound().build();
@@ -178,8 +198,12 @@ public class DocumentController {
 	
 	@DeleteMapping("/{documentId}")
 	public ResponseEntity<Map<String,String>> deleteDocument(@PathVariable UUID documentId){
+		
+		
+		UUID userId = currentUserService.getCurrentUserId();
+		
 			
-			boolean deleted=ingestionService.deleteDocument(documentId);
+			boolean deleted=ingestionService.deleteDocument(documentId,userId);
 			
 			if(!deleted) {
 				
@@ -202,7 +226,10 @@ public class DocumentController {
 	public ResponseEntity<DocumentIngestionStatusResponse> getDocumentStatus(
 			@PathVariable UUID documentId){
 		
-		return statusService.getStatus(documentId)
+		UUID userId = currentUserService.getCurrentUserId();
+		
+		
+		return statusService.getStatus(documentId,userId)
 				            .map(ResponseEntity::ok)
 				            .orElseGet(()->ResponseEntity.notFound().build());
 		
@@ -224,7 +251,12 @@ public class DocumentController {
 	                                                        @RequestParam(defaultValue="10") int size){
 		
 		
-		PagedResponse<DocumentIngestionHistoryResponse> history=statusService.getIngestionHistory(documentId,page,size);
+		UUID userId = currentUserService.getCurrentUserId();
+		
+		
+		
+		PagedResponse<DocumentIngestionHistoryResponse> history=statusService
+				                                                 .getIngestionHistory(documentId,page,size,userId);
 		
 		
 		

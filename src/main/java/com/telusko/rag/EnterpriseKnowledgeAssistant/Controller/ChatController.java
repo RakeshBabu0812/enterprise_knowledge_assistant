@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.telusko.rag.EnterpriseKnowledgeAssistant.dto.ChatResponse;
 import com.telusko.rag.EnterpriseKnowledgeAssistant.service.ChatService;
+import com.telusko.rag.EnterpriseKnowledgeAssistant.service.CurrentUserService;
 
 @RestController
 @RequestMapping("/api/chat")
@@ -16,10 +17,14 @@ public class ChatController {
 	
 	private final ChatService chatService;
 	
+	private final CurrentUserService currentUserService;
 	
-	public ChatController(ChatService chatService) {
+	
+	public ChatController(ChatService chatService,CurrentUserService currentUserService) {
 		
 		this.chatService=chatService;
+		this.currentUserService=currentUserService;
+		
 	
 		
 	}
@@ -33,9 +38,12 @@ public class ChatController {
 		
 		UUID activeConversationId=conversationId!=null?conversationId:UUID.randomUUID();
 		
+		UUID userId = currentUserService.getCurrentUserId();
+		
 		 
 		
-		return chatService.ask(question,documentId,activeConversationId);
+		return chatService.ask(question,documentId,activeConversationId,userId);
+		
 		
 		
 		
