@@ -43,8 +43,8 @@ An AI-powered, multi-user knowledge assistant built with **Java 21, Spring Boot,
 | Language | Java 21 |
 | Backend framework | Spring Boot 4.0.7 |
 | AI integration | Spring AI 2.0.0 |
-| Chat model | Google Gemini `gemini-2.5-flash` |
-| Embedding model | Google `text-embedding-004` |
+| Chat model | Google Gemini `gemini-3.5-flash-lite` |
+| Embedding model | Google `gemini-embedding-001` |
 | Vector store | PostgreSQL with PGVector |
 | Relational access | Spring JDBC (`JdbcTemplate`) and Spring Data JPA |
 | Authentication | Spring Security, JWT, BCrypt |
@@ -137,11 +137,16 @@ src/main/resources/
 
    spring.ai.google.genai.api-key=${GEMINI_API_KEY}
    spring.ai.google.genai.project-id=${GEMINI_PROJECT_ID}
-   spring.ai.google.genai.chat.options.model=gemini-2.5-flash
+   spring.ai.google.genai.chat.model=gemini-3.5-flash-lite
 
    spring.ai.google.genai.embedding.api-key=${GEMINI_API_KEY}
    spring.ai.google.genai.embedding.project-id=${GEMINI_PROJECT_ID}
-   spring.ai.google.genai.embedding.options.model=text-embedding-004
+   spring.ai.google.genai.embedding.text.model=gemini-embedding-001
+   spring.ai.google.genai.embedding.text.dimensions=768
+   spring.ai.vectorstore.pgvector.dimensions=768
+   spring.ai.vectorstore.pgvector.initialize-schema=true
+   spring.ai.chat.memory.repository.jdbc.initialize-schema=always
+   spring.jpa.hibernate.ddl-auto=update
 
    app.jwt.secret=${JWT_SECRET}
    app.jwt.expiration=86400000
@@ -162,6 +167,24 @@ src/main/resources/
 7. The API is available at `http://localhost:8080` by default.
 
 > Database schema initialization and update settings are configured in the example properties. Review these settings before using the application in production; automatic schema updates are convenient for local development but should be replaced with controlled migrations for production.
+
+## Database tables
+
+Spring creates `users`, the chat memory table and `vector_store` at startup (using the settings in `application-example.properties`). Create the other three tables once, before using the app. Run this in the `ragdb` database (psql or pgAdmin):
+
+```sql
+CREATE TABLE IF NOT EXISTS conversations(
+  conversation_id UUID PRIMARY KEY, title VARCHAR(255), user_id UUID NOT NULL,
+  archived BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS document_ingestion(
+  document_id UUID PRIMARY KEY, file_name VARCHAR(255) NOT NULL, file_hash VARCHAR(64) NOT NULL,
+  status VARCHAR(20) NOT NULL, error_message TEXT,
+  ingested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, user_id UUID NOT NULL, UNIQUE(user_id,file_name));
+CREATE TABLE IF NOT EXISTS document_ingestion_history(
+  attempt_id UUID PRIMARY KEY, document_id UUID NOT NULL, file_name VARCHAR(255), file_hash VARCHAR(64),
+  status VARCHAR(20), error_message TEXT, started_at TIMESTAMP, completed_at TIMESTAMP);
+```
 
 ## API overview
 
